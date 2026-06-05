@@ -10,8 +10,8 @@ import math
 import json
 from score.services.database.base import get_db_session 
 from score.settings.base import DATA_TEMP_BASE_PATH
-from score.services.score.config import CLOSE,OPEN,SUSPEND,NOTCREATED,SETTLED,CANCEL,WIN,LOSE,BALL,OVER,INACTIVE,INPLAY,PREMATCHINPLAY,AUTO,INNINGSSCORE, WINNERTEAM , DYNAMICLINE ,STATICLINE , executor, NUMSIMULATIONS1, NUMSIMULATIONS2, OUTCOMESCORE, LAYLINE, CARDDELIVERY
-from score.services.score.config import  LD_MARKET_TEMPLATE, LD_DEFAULT_VALUES, LD_OVER_BALLS, LD_INNINGSSCORE_MARKETS, LD_DECK, LD_WINNER_MARKETS, LD_CARDDELIVERY_MARKETS, LD_DISTINCT_CARDS, LD_CARDS_RECEIVED, LD_LDO_RUNNERS, CARD_DISPLAY_MAP, sio
+from score.services.score.config import CLOSE,OPEN,SUSPEND,NOTCREATED,SETTLED,CANCEL,WIN,LOSE,BALL,OVER,INACTIVE,INPLAY,PREMATCHINPLAY,AUTO,INNINGSSCORE, WINNERTEAM , DYNAMICLINE ,STATICLINE , executor, NUMSIMULATIONS1, NUMSIMULATIONS2, OUTCOMESCORE, LAYLINE, CARDDELIVERY, LD_STRIKE_TEAM
+from score.services.score.config import  LD_MARKET_TEMPLATE, LD_DEFAULT_VALUES, LD_OVER_BALLS, LD_INNINGSSCORE_MARKETS, LD_DECK, LD_WINNER_MARKETS, LD_CARDDELIVERY_MARKETS, LD_DISTINCT_CARDS, LD_CARDS_RECEIVED, LD_LDO_RUNNERS, CARD_DISPLAY_MAP, sio, WICKETDEDUCTIONS
 import os
 import datetime
 import time
@@ -32,12 +32,18 @@ import random
 from collections import defaultdict
 
 
+from concurrent.futures import ThreadPoolExecutor
+_market_status_executor = ThreadPoolExecutor(max_workers=1)
+_market_status_lock = threading.Lock()
+
 def load_commentary_data(commentary_id,match_type_id,event_id,is_template,ratio_data,default_ball_faced,default_player_boundaries,default_player_runs):
     common.reset_global_data(commentary_id,match_type_id)
     set_balls_per_over(match_type_id)
     teams_data=common.get_commentary_teams(commentary_id,1)
     commentary_team,team_shortname=teams_data[0],teams_data[1]
+    
     common.get_set_deck(commentary_id,commentary_team)
+    common.get_set_strike_team(commentary_id,commentary_team)
 
     get_set_market_template(commentary_id, match_type_id, commentary_team)
     get_event_markets(commentary_id, commentary_team, commentary_id)
@@ -935,15 +941,33 @@ def insert_markets_to_db(market, balls, total_wicket, is_only, commentary_id, ma
                                         print("insertion match winner result is ", market["wrIsResult"])
                                         return market_id
                                     else:
+                                        
+
+                                        
+                                        predicted_value=math.ceil(13.7)
+
+                                            
+                                        margin = 1 + (float(market["wrMargin"]) / 100)
+                                        new_predicted_value = int(predicted_value) + 0.5
+                                        over_value = 1 / (margin / (1 + math.exp(-(predicted_value - new_predicted_value))))
+                                        under_value = 1 / (margin / (1 + math.exp(predicted_value - new_predicted_value)))
+                                        over_value, under_value = round(over_value, 2), round(under_value, 2)
+                                        lay_price=math.ceil(predicted_value)
+                                        
+                                        if (market["wrLineType"]==LAYLINE):
+                                            back_price=lay_price
+                                        else:
+                                            back_price = lay_price + market["wrRateDiff"]
+                                        
                                         session.execute(query2, {
                                             'market_id': market_id,
                                             'runner': market["wrMarketName"],
-                                            'line': 0,
-                                            'over_rate': 0,
-                                            'under_rate': 0,
-                                            'back_price': 0,
+                                            'line': predicted_value,
+                                            'over_rate': over_value,
+                                            'under_rate': under_value,
+                                            'back_price': back_price,
                                             'back_size': 100,
-                                            'lay_price': 0,
+                                            'lay_price': lay_price,
                                             'lay_size': 100,
                                             'last_update': datetime.datetime.now(),
                                             'selection_id': f"{market_id}01",
@@ -971,7 +995,7 @@ def process_innings_score_markets(current_ball, run, commentary_id, current_scor
     print("starting time of innings score is ",time.time())
 
     stime = time.time()
-    global LD_INNINGSSCORE_MARKETS, LD_DECK
+    global LD_INNINGSSCORE_MARKETS, LD_DECK, WICKETDEDUCTIONS
     wicket_deduction = 1
     key = f"{commentary_id}_{commentary_team}"
 
@@ -1026,17 +1050,29 @@ def process_innings_score_markets(current_ball, run, commentary_id, current_scor
                         # remaining_wickets, card, current_innings, target, 0,0, remainings_balls, total_overs
                         # )
                         print("starting innings score prediction")
-                        win_prob,lose_prob,innings_runs= prediction.cached_bookmaker(
-                              commentary_id, commentary_team, match_type_id, current_ball, current_score,
-                              remaining_wickets, card, current_innings, target, 0,0, remainings_balls, total_overs
-                              )
+                        
+                        
+                        
+                        # win_prob,lose_prob,innings_runs= prediction.cached_bookmaker(
+                        #       commentary_id, commentary_team, match_type_id, current_ball, current_score,
+                        #       remaining_wickets, card, current_innings, target, 0,0, remainings_balls, total_overs
+                        #       )
+                        
+                        if total_wicket==0:
+                            predicted_value =  current_score + (6 - (current_ball*10)) * (80 - current_score) / (35 - (current_ball*10))
+                        
+                        if total_wicket==1 and current_ball*10 < 6:
+                            predicted_value=predicted_value-WICKETDEDUCTIONS.get(current_ball*10)
+                        
+                        
+                        
                         print("innings run prediction done")
-                        predicted_value = innings_runs
+#                        predicted_value = innings_runs
                         #predicted_value = int(round(innings_runs + random.gauss(1.5, 0.8)))
                         #print("after gauss adjustment", predicted_value)
                     
                     if predicted_value > 0:
-                        #predicted_value=round(predicted_value,1)
+                        predicted_value=round(predicted_value,1)
                         #predicted_value=common.round_down(predicted_value)
                         predicted_value=math.ceil(predicted_value)
 
@@ -1435,15 +1471,19 @@ def process_card_delivery_markets(current_ball, run, commentary_id, current_scor
                         elif row["wrStatus"] == OPEN:
                             selection_status = OPEN
                             is_SendData = row["wrDefaultIsSendData"]
-
-                        if total_balls >= row["overBalls"] + row["wrAutoResultafterBall"] and row["wrIsAutoResultSet"] and row["wrStatus"] == CLOSE and row["wrStatus"] != SETTLED and is_update==False:
+                        print("overballs are ",row["overBalls"])
+                        print("autoresult after balls are ",row["wrAutoResultafterBall"])
+                        print("is update is ", is_update)
+                        if total_balls >= row["overBalls"] + row["wrAutoResultafterBall"] and row["wrIsAutoResultSet"] and row["wrStatus"] == CLOSE and row["wrStatus"] != SETTLED:
                             market_runner_row = common.fetch_runner_data(SETTLED, row)
+                            print("for settle runner is ", market_runner_row)
                         else:
                             market_runner_row = common.fetch_runner_data(selection_status, row)
 
                         if len(market_runner_row) > 0:
 
                             if total_balls >= row["overBalls"] + row["wrAutoResultafterBall"] and row["wrIsAutoResultSet"]:
+                                print("going to settle market ", row["wrMarketName"])
                                 card_for_ball = next(
                                     (x["card"] for x in LD_CARDS_RECEIVED[f"{commentary_id}_{commentary_team}"] if x["ball"] == current_ball),
                                     None
@@ -1451,7 +1491,7 @@ def process_card_delivery_markets(current_ball, run, commentary_id, current_scor
                                 
                                 
                                 display_card = CARD_DISPLAY_MAP.get(card_for_ball, card_for_ball)
-
+                                print("display card is ",display_card)
                                 if card_for_ball is None:
                                     continue
                                 market_runner_row["wrSelectionStatus"] = market_runner_row["wrRunner"].apply(lambda x: WIN if x == str(display_card) else LOSE)
@@ -1461,7 +1501,7 @@ def process_card_delivery_markets(current_ball, run, commentary_id, current_scor
                                 row["wrStatus"] = SETTLED
                                 row["wrSettledTime"] = datetime.datetime.now().isoformat()
                                 event_markets.loc[index] = row
-
+                                print("settled market")
 
 
 
@@ -1567,12 +1607,14 @@ async def process_all_markets(current_ball, run, commentary_id, current_score, c
 
         loop.run_in_executor(executor, process_match_winner_markets, current_ball, run, commentary_id, current_score, commentary_team, match_type_id, is_wicket, total_wicket, ball_by_ball_id, total_balls,remaining_wickets, card, target, current_innings, remainings_balls, total_overs),
         loop.run_in_executor(executor, process_card_delivery_markets, current_ball, run, commentary_id, current_score, commentary_team, match_type_id, is_wicket, total_wicket, ball_by_ball_id, total_balls,remaining_wickets, card, target, current_innings, remainings_balls, total_overs),
-
+        
 #        loop.run_in_executor(executor, process_oddeven_markets, current_ball, run, commentary_id, current_score, commentary_team, match_type_id, is_wicket, total_wicket, ball_by_ball_id, total_balls, target ),
 #        loop.run_in_executor(executor,process_lastdigit_markets,current_ball, run, commentary_id, current_score, commentary_team, match_type_id, is_wicket, total_wicket, ball_by_ball_id, total_balls, target )
 
     ]
     await asyncio.gather(*tasks)
+    prediction.simulation_cache.clear_all_cache()
+
     
     
 def suspend_remaining_markets(commentary_id,event_market):
@@ -1638,144 +1680,243 @@ def suspend_remaining_markets(commentary_id,event_market):
           print(f"Error sending data to socket: {e}")
           
 
-async def update_market_status(commentary_id, match_type_id, status, commentary_team, is_open_market, player_id):
-    stime=time.time()
-    print("startign time of bal start is ", stime)
-    if commentary_team is None or commentary_team == 0:
-        commentary_team = await common.get_commentary_team_from_db_async(commentary_id)
-        if commentary_team is None:
-            return
-    category_ids = {
+async def update_market_status(
+    commentary_id,
+    match_type_id,
+    status,
+    commentary_team,
+    is_open_market,
+    player_id
+):
+    loop = asyncio.get_running_loop()
 
-        INNINGSSCORE: 'LD_INNINGSSCORE_MARKETS',
-        WINNERTEAM:'LD_WINNER_MARKETS',
-        CARDDELIVERY:'LD_CARDDELIVERY_MARKETS',
-        
-    }
-    
-    socket_data = []
-    data = []
-    market_datalog = []
-    if status in {OPEN, SUSPEND}:
+    return await loop.run_in_executor(
+        _market_status_executor,
+        _update_market_status_sync,
+        commentary_id,
+        match_type_id,
+        status,
+        commentary_team,
+        is_open_market,
+        player_id
+    )
+def _update_market_status_sync(
+    commentary_id,
+    match_type_id,
+    status,
+    commentary_team,
+    is_open_market,
+    player_id
+):
+    with _market_status_lock:
+        stime = time.time()
+        print("starting time of update_market_status is", stime)
+
+        global LD_STRIKE_TEAM
+        global LD_INNINGSSCORE_MARKETS
+        global LD_WINNER_MARKETS
+        global LD_CARDDELIVERY_MARKETS
+
+        commentary_team = None
+
+        if commentary_id in LD_STRIKE_TEAM:
+            commentary_team = LD_STRIKE_TEAM[f"{commentary_id}"]
+
+        elif commentary_team is None or commentary_team == 0:
+            try:
+                with get_db_session() as session:
+                    query = text("""
+                        select "wrTeamId"
+                        from "tblCommentaryTeams"
+                        where "wrCommentaryId" = :commentary_id
+                          and "wrTeamStatus" = 1
+                        limit 1
+                    """)
+
+                    result = session.execute(
+                        query,
+                        {"commentary_id": commentary_id}
+                    ).fetchone()
+
+                    if result:
+                        commentary_team = result[0]
+                    else:
+                        return
+
+            except SQLAlchemyError as e:
+                print(f"Database query failed: {e}")
+                return
+
+        if status not in {OPEN, SUSPEND}:
+            return
+
+        category_ids = {
+            INNINGSSCORE: "LD_INNINGSSCORE_MARKETS",
+            WINNERTEAM: "LD_WINNER_MARKETS",
+            CARDDELIVERY: "LD_CARDDELIVERY_MARKETS",
+        }
+
+        socket_data = []
+        data = []
+        market_datalog = []
+
+        now_str = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S.%f+00")
+
         for category_id, global_var_name in category_ids.items():
             global_dict = globals()[global_var_name]
-            key=""
-            if category_id==WINNERTEAM:
-                key=f"{commentary_id}"
+
+            if category_id == WINNERTEAM:
+                key = f"{commentary_id}"
             else:
-                key=f"{commentary_id}_{commentary_team}"
+                key = f"{commentary_id}_{commentary_team}"
 
-            event_market=pd.DataFrame()
-            if key in global_dict:
-                event_market=globals()[global_var_name][key] 
+            event_market = global_dict.get(key)
 
-                for index, row in event_market.iterrows():
-                    try:
-                        if (row["wrStatus"] == OPEN and status != OPEN and
-                            ((not is_open_market and bool(row["wrIsBallStart"]) is True) or is_open_market is True)):
-                            row["wrStatus"] = status
-                            wrdata = json.loads(row["wrData"])
-                            wrdata["status"] = status
-                            #wrdata["isSendData"]=True
-                            
-                            
-                            if (category_id == CARDDELIVERY):
-                                for item in wrdata["runner"]:
-                                    item["status"]=status                                   
-                            else:                                                       
-                                runner = wrdata["runner"][0]
-                                runner["status"] = status
-                                wrdata["runner"][0] = runner
-                            row["wrData"] = json.dumps(wrdata)
-                            
-                            
-                            
-                            
-                            row['wrIsSendData']=True
-                            json_socket_data = common.convert_socket_data(row, wrdata["runner"])
-                            socket_data.append(json_socket_data)
-                            event_market.loc[index] = row
-                            data.append({
-                                "eventid": row["wrID"],
-                                "status": status,
-                                "data": row["wrData"],
-                                "issenddata": True,
-                                "lastupdate": datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S.%f+00")
-                            })
-                            
-                            event_market_data=common.convert_event_market(row,wrdata["runner"])
-                            market_datalog.append({
-                                "wrCommentaryId": commentary_id,
-                                "wrEventMarketId": row["wrID"],
-                                "wrData": event_market_data,
-                                "wrUpdateType": 1,
-                                "wrIsSendData": row['wrIsSendData']
-                            })
-                                
-                        elif (row["wrStatus"] == SUSPEND and status != SUSPEND and bool(row["wrIsBallStart"]) is True):
+            if event_market is None or event_market.empty:
+                continue
 
-                            row["wrStatus"] = status
-                            wrdata = json.loads(row["wrData"])
-                            wrdata["status"] = status
-                            #wrdata["isSendData"]= False if status == OPEN else True
-                            
-                            
-                            if (category_id == CARDDELIVERY):
-                                for item in wrdata["runner"]:
-                                    item["status"]=status                                   
-                            else:                                                       
-                                runner = wrdata["runner"][0]
-                                runner["status"] = status
-                                wrdata["runner"][0] = runner
-                           
-                            row["wrData"] = json.dumps(wrdata)
+            updated_indexes = []
+            updated_wrdata = []
+            updated_send_flags = []
 
-                           
-                            row['wrIsSendData']=False if status == OPEN else True
-                            json_socket_data = common.convert_socket_data(row, wrdata["runner"])
-                            socket_data.append(json_socket_data)
-                            event_market.loc[index] = row
-                            data.append({
-                                "eventid": row["wrID"],
-                                "status": status,
-                                "data": row["wrData"],
-                                "issenddata": False if status == OPEN else True,
-                                "lastupdate": datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S.%f+00")
-                            })
-                            
-                            event_market_data=common.convert_event_market(row,wrdata["runner"])
-                            market_datalog.append({
-                                "wrCommentaryId": commentary_id,
-                                "wrEventMarketId": row["wrID"],
-                                "wrData": event_market_data,
-                                "wrUpdateType": 1,
-                                "wrIsSendData": row['wrIsSendData']
-                            })
-                            
-                    except Exception as e:
-                        print(f"Error processing row {index}: {e}")
+            for row in event_market.itertuples():
+                try:
+                    index = row.Index
+
+                    current_status = row.wrStatus
+                    is_ball_start = bool(row.wrIsBallStart)
+
+                    should_update = False
+                    is_send_data = False
+
+                    if (
+                        current_status == OPEN
+                        and status != OPEN
+                        and (
+                            (not is_open_market and is_ball_start is True)
+                            or is_open_market is True
+                        )
+                    ):
+                        should_update = True
+                        is_send_data = True
+
+                    elif (
+                        current_status == SUSPEND
+                        and status != SUSPEND
+                        and is_ball_start is True
+                    ):
+                        should_update = True
+                        is_send_data = False if status == OPEN else True
+
+                    if not should_update:
                         continue
-                
-                globals()[global_var_name][key] =event_market
-        etime=time.time()
-        print("ending time of bal start is ",etime- stime)
-        stime=time.time()
-        print("startign time of ball start databse is ", stime)
+
+                    wrdata = json.loads(row.wrData)
+                    wrdata["status"] = status
+
+                    runners = wrdata.get("runner", [])
+
+                    if category_id == CARDDELIVERY:
+                        for item in runners:
+                            item["status"] = status
+                    else:
+                        if runners:
+                            runners[0]["status"] = status
+
+                    wrdata_json = json.dumps(wrdata)
+
+                    row_dict = row._asdict()
+                    row_dict.pop("Index", None)
+
+                    row_dict["wrStatus"] = status
+                    row_dict["wrData"] = wrdata_json
+                    row_dict["wrIsSendData"] = is_send_data
+
+                    json_socket_data = common.convert_socket_data(
+                        row_dict,
+                        runners
+                    )
+                    socket_data.append(json_socket_data)
+
+                    data.append({
+                        "eventid": row.wrID,
+                        "status": status,
+                        "data": wrdata_json,
+                        "issenddata": is_send_data,
+                        "lastupdate": now_str,
+                    })
+
+                    event_market_data = common.convert_event_market(
+                        row_dict,
+                        runners
+                    )
+
+                    market_datalog.append({
+                        "wrCommentaryId": commentary_id,
+                        "wrEventMarketId": row.wrID,
+                        "wrData": event_market_data,
+                        "wrUpdateType": 1,
+                        "wrIsSendData": is_send_data,
+                    })
+
+                    updated_indexes.append(index)
+                    updated_wrdata.append(wrdata_json)
+                    updated_send_flags.append(is_send_data)
+
+                except Exception as e:
+                    print(f"Error processing market row: {e}")
+                    continue
+
+            if updated_indexes:
+                event_market.loc[updated_indexes, "wrStatus"] = status
+                event_market.loc[updated_indexes, "wrData"] = updated_wrdata
+                event_market.loc[updated_indexes, "wrIsSendData"] = updated_send_flags
+
+                globals()[global_var_name][key] = event_market
+
+        print("market dataframe processing time is", time.time() - stime)
+
+        db_start = time.time()
+        print("starting update_market_status database is", db_start)
+
         if data:
             data_json = json.dumps(data)
-            market_datalog_json=json.dumps(market_datalog)
+            market_datalog_json = json.dumps(market_datalog)
+
             try:
-                await common.execute_market_status_update_async(data_json, market_datalog_json)
-            except Exception as e:
+                with get_db_session() as session:
+                    query_update_status = text(
+                        "CALL update_market_status(:data_json)"
+                    )
+                    session.execute(
+                        query_update_status,
+                        {"data_json": data_json}
+                    )
+
+                    query_market_datalogs = text(
+                        "CALL insert_market_datalogs(:market_datalog_json)"
+                    )
+                    session.execute(
+                        query_market_datalogs,
+                        {"market_datalog_json": market_datalog_json}
+                    )
+
+                    session.commit()
+
+            except SQLAlchemyError as e:
                 print(f"Database update failed: {e}")
                 return
-    
+
             try:
-                 common.send_data_to_socket_async(commentary_id,socket_data)
+                common.send_data_to_socket_async(commentary_id, socket_data)
             except Exception as e:
-              print(f"Error sending data to socket: {e}")
-        etime=time.time()
-        print("ending time of bal start databse is ",etime- stime)
+                print(f"Error sending data to socket: {e}")
+
+        print("ending update_market_status database is", time.time() - db_start)
+        print("total update_market_status time is", time.time() - stime)
+        
+        
+        
 async def suspend_all_markets(data):
     for item in data:
         commentary_id = item["commentary_id"]
@@ -1992,8 +2133,10 @@ async def set_market_manual_result(commentary_id,commentary_team,status,event_ma
 async def end_current_commentary(commentary_id):
    
     global LD_INNINGSSCORE_MARKETS, LD_WINNER_MARKETS,CARDDELIVERY
-    
-    event_markets=LD_WINNER_MARKETS[f"{commentary_id}"]
+    key=f"{commentary_id}"
+    event_markets=pd.DataFrame()
+    if key in LD_WINNER_MARKETS:
+        event_markets=LD_WINNER_MARKETS[key]
     query=text('Select "wrShortName" from "tblCommentaryTeams" where "wrIsWin"= true and "wrCommentaryId"= :commentary_id')
     winner_team=""
     print("Market Runner DataFrame Info:")

@@ -5,7 +5,7 @@ from sqlalchemy.exc import SQLAlchemyError
 import pandas as pd
 import datetime
 import json
-from score.services.score.config import OPEN,CLOSE,SETTLED,SUSPEND,OVERSESSION,WICKET,  INNINGSSCORE
+from score.services.score.config import OPEN,CLOSE,SETTLED,SUSPEND,OVERSESSION,WICKET,  INNINGSSCORE, CONNECT_SOCKET
 import time
 import math
 import asyncio
@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 _db_thread_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="db_io")
 
-from score.services.score.config import LD_OVERSESSION_MARKETS, LD_DEFAULT_VALUES, LD_OVER_BALLS,LD_FOW_MARKETS, LD_MARKET_TEMPLATE, LD_DECK, LD_INNINGSSCORE_MARKETS, LD_WINNER_MARKETS, LD_FULLDECK,LD_LASTDIGIT_MARKETS, LD_ODDEVEN_MARKETS, LD_CARDS_RECEIVED, queue
+from score.services.score.config import LD_OVERSESSION_MARKETS, LD_DEFAULT_VALUES, LD_OVER_BALLS,LD_FOW_MARKETS, LD_MARKET_TEMPLATE, LD_DECK, LD_INNINGSSCORE_MARKETS, LD_WINNER_MARKETS, LD_FULLDECK,LD_LASTDIGIT_MARKETS, LD_ODDEVEN_MARKETS, LD_CARDS_RECEIVED, queue, LD_STRIKE_TEAM
 
 
 def get_commentary_teams(commentary_id, status):
@@ -158,6 +158,10 @@ def insert_logs(commentary_id, api, data):
             print(f"Database insert failed: {e}")
             session.rollback()
 
+def get_set_strike_team(commentary_id,commentary_team):
+    global LD_STRIKE_TEAM
+    LD_STRIKE_TEAM[f"{commentary_id}"]=commentary_team
+
 async def insert_logs_async(commentary_id, api, data):
     """Non-blocking version of insert_logs for use in async endpoints."""
     loop = asyncio.get_event_loop()
@@ -284,14 +288,16 @@ def update_database_async(runner_json,market_datalog_json,eventmarket_json):
         session.commit()
 
 def send_data_to_socket_async(commentary_id,marketData):
-    print("sending data to socket is ", marketData)
-
-    data={
-            "commentaryId":commentary_id,
-            "marketData":marketData
+    if CONNECT_SOCKET:
+        print("sending data to socket is ", marketData)
+    
+        data={
+                "commentaryId":commentary_id,
+                "marketData":marketData
+            
+            }
         
-        }
-    queue.put(data)
+        queue.put(data)
 
 # def send_data_to_socket(data, retries=3,delay=0.1):
 #     for attempt in range(retries):

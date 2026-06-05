@@ -51,6 +51,15 @@ OUTCOMESCORE = {'K':[0,1,1],
                     '10':[0,0,1]}
 
 
+WICKETDEDUCTIONS = {
+    0: 2.70,
+    1: 1.90,
+    2: 1.19,
+    3: 0.58,
+    4: 0.16,
+    5: 0.07
+}
+
 LD_DISTINCT_CARDS=['10','A','2','3','4','6','K']
 
 CARD_DISPLAY_MAP = {
@@ -96,6 +105,9 @@ LD_CARDDELIVERY_MARKETS=manager.dict()
 
 LD_DECK=manager.dict()
 LD_FULLDECK=manager.dict()
+
+
+LD_STRIKE_TEAM=manager.dict()
 
 DYNAMICLINE=1
 STATICLINE=2
@@ -183,7 +195,7 @@ STATICLINE=2
 
 
 
-
+CONNECT_SOCKET=True
 
 
 
@@ -255,6 +267,10 @@ def socket_manager():
     sio.disconnect()
 
 
-# ✅ thread start (same as before)
-socket_thread = Thread(target=socket_manager, daemon=True)
-socket_thread.start()
+if CONNECT_SOCKET:
+    # ✅ thread start (same as before)
+    socket_thread = Thread(target=socket_manager, daemon=True)
+    socket_thread.start()
+    
+else:
+    socket_thread=None

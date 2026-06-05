@@ -14,10 +14,6 @@ from score.settings.base import DATA_TEMP_BASE_PATH
 import asyncio
 from threading import Lock
 
-
-import cProfile
-import pstats
-import io
 import traceback
 
 
@@ -80,7 +76,7 @@ async def predict_score(data: PredictScore = Body(default=None)):
         data=data.dict()
         predictscore = data.get("predictscore")
 
-        await insert_logs_async(predictscore.get("commentary_id"),"before execution predictscore",str(data))
+        #await insert_logs_async(predictscore.get("commentary_id"),"before execution predictscore",str(data))
 
         print("data ", data)
         ball=predictscore.get("ball")
@@ -136,7 +132,7 @@ async def predict_score(data: PredictScore = Body(default=None)):
             process_all_markets(ball, score_per_ball, commentary_id, total_score, strike_team_id, match_type_id, is_wicket, total_wicket, ball_by_ball_id,remaining_wickets, card, target, current_innings)
         )
         
-        await insert_logs_async(commentary_id,"predictscore",str(data))
+        insert_logs(commentary_id,"predictscore",str(data))
            
         response = SuccessResponse(status_code=200)
 
@@ -146,7 +142,7 @@ async def predict_score(data: PredictScore = Body(default=None)):
         print("EXCEPTION OCCURRED")
         print(tb)
         response = FailureResponse(status_code=500, error_msg=str(err))
-        await insert_logs_async(commentary_id,"predictscore",str(tb))
+        insert_logs(commentary_id,"predictscore",str(tb))
 
 
     return response
@@ -163,7 +159,7 @@ async def player_predict_score(data: PredictPlayerScore = Body(default=None)):
         current_score = data["total_score"]
         current_ball = data["current_ball"]
         ball_by_ball_id=data["ball_by_ball_id"]
-        await insert_logs_async(commentary_id,"playerpredictscore",str(data))
+        insert_logs_async(commentary_id,"playerpredictscore",str(data))
         
         #player_prediction = PlayerPrediction(commentary_id, match_type_id, event_id, current_team_id, current_score, current_ball)
         #response_msg = player_prediction.run(data["player_details"])
@@ -176,7 +172,7 @@ async def player_predict_score(data: PredictPlayerScore = Body(default=None)):
         response = SuccessResponse(status_code=200)
     except Exception as err:
         response = FailureResponse(status_code=500, error_msg=str(err))
-        await insert_logs_async(commentary_id,"playerpredictscore",str(err))
+        insert_logs_async(commentary_id,"playerpredictscore",str(err))
 
 
     return response
@@ -190,7 +186,7 @@ async def update_player_status(data: UpdatePlayerStatus= Body(default=None)):
         event_market_id = data["event_market_id"]
         status = data["status"]
         
-        await insert_logs_async(commentary_id,"updateplayerstatus",str(data))
+        insert_logs(commentary_id,"updateplayerstatus",str(data))
         #player_status= PlayerPrediction()
         await update_player_market_status(commentary_id,None,status)        
         response = SuccessResponse(status_code=200)
@@ -198,7 +194,7 @@ async def update_player_status(data: UpdatePlayerStatus= Body(default=None)):
        
     except Exception as err:
         response = FailureResponse(status_code=500, error_msg=str(err))
-        await insert_logs_async(commentary_id,"updateplayerstatus",str(err))
+        insert_logs(commentary_id,"updateplayerstatus",str(err))
 
 
     return response
@@ -215,7 +211,7 @@ async def update_market_status_code(data: UpdateMarketStatus = Body(default=None
         match_type_id=data.get("match_type_id")
         is_open_market=data.get("is_open_market")
         player_id=data.get("player_id")
-        await insert_logs_async(commentary_id,"updatemarketstatus",str(data))
+        insert_logs(commentary_id,"updatemarketstatus",str(data))
 
         await update_market_status(commentary_id,match_type_id,status,None, is_open_market,player_id)
         
@@ -226,7 +222,7 @@ async def update_market_status_code(data: UpdateMarketStatus = Body(default=None
         
     except Exception as e:
         response = FailureResponse(status_code=500, error_msg=str(e))
-        await insert_logs_async(commentary_id,"updatemarketstatus",str(e))
+        insert_logs(commentary_id,"updatemarketstatus",str(e))
 
     return response
 
@@ -240,7 +236,7 @@ async def suspend_markets(data: SuspendAllMarket = Body(default=None)):
         data = data.dict()
         commentary_id = data.get("commentary_id")
         match_type_id = data.get("match_type_id")
-        await insert_logs_async(commentary_id,"suspendallmarkets",str(data))
+        insert_logs(commentary_id,"suspendallmarkets",str(data))
 
         await suspend_all_markets(data)
         
@@ -251,7 +247,7 @@ async def suspend_markets(data: SuspendAllMarket = Body(default=None)):
 
     except Exception as e:
         response = FailureResponse(status_code=500, error_msg=str(e))
-        await insert_logs_async(commentary_id,"suspendallmarkets",str(e))
+        insert_logs(commentary_id,"suspendallmarkets",str(e))
 
     return response
 
@@ -378,9 +374,15 @@ async def end_commentary(data: EndCommentaryModel = Body(default=None)):
         response = SuccessResponse(status_code=200)
 
     except Exception as e:
-        response = FailureResponse(status_code=500, error_msg=str(e))
-        await insert_logs_async(commentary_id,"endcommentary",str(e))
 
+        
+        tb = traceback.format_exc()   # FULL traceback with line numbers
+
+        print("EXCEPTION OCCURRED")
+        print(tb)
+        response = FailureResponse(status_code=500, error_msg=str(e))
+        await insert_logs_async(commentary_id,"endcommentary",str(tb))
+        
     return response
 
 @router.post("/endinnings/")
@@ -400,8 +402,13 @@ async def end_innings(data: EndInningsModel = Body(default=None)):
         response = SuccessResponse(status_code=200)
 
     except Exception as e:
+
+        tb = traceback.format_exc()   # FULL traceback with line numbers
+
+        print("EXCEPTION OCCURRED")
+        print(tb)
         response = FailureResponse(status_code=500, error_msg=str(e))
-        await insert_logs_async(commentary_id,"endinnings",str(e))
+        await insert_logs_async(commentary_id,"endinnings",str(tb))
 
     return response
 

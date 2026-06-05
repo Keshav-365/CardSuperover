@@ -1,3 +1,10 @@
+# -*- coding: utf-8 -*-
+"""
+Created on Mon May 11 13:28:29 2026
+
+@author: hurai
+"""
+
 import threading
 import collections
 from collections import defaultdict
@@ -60,6 +67,7 @@ class LRUSimulationCache:
 
 # Instantiate the cache globally with a reasonable max size
 simulation_cache = LRUSimulationCache(maxsize=NUMSIMULATIONS1)
+#bookmaker_simulation_cache = LRUSimulationCache(maxsize=NUMSIMULATIONS1)
 
 
 
