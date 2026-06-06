@@ -20,14 +20,14 @@ import traceback
 LOG = logging.getLogger('app')
 router = APIRouter(tags=["Score Predictor"])
 
-@router.get("/check/")
+@router.get("/check")
 def check():
     return SuccessResponse(status_code=200)
 
 processing_commentaries = {}
 processing_lock = Lock()
 
-@router.post("/loadcommentary/")
+@router.post("/loadcommentary")
 def load_commentary(data: LoadCommentary = Body(default=None)):
     try:
         data = data.dict()
@@ -69,7 +69,7 @@ def load_commentary(data: LoadCommentary = Body(default=None)):
 
     return response
 
-@router.post("/predictscore/")
+@router.post("/predictscore")
 async def predict_score(data: PredictScore = Body(default=None)):    
     try:
         global LD_DECK, LD_CARDS_RECEIVED
@@ -147,7 +147,7 @@ async def predict_score(data: PredictScore = Body(default=None)):
 
     return response
 
-@router.post("/playerpredictscore/")
+@router.post("/playerpredictscore")
 async def player_predict_score(data: PredictPlayerScore = Body(default=None)):    
     try:
         data = data.dict()
@@ -177,7 +177,7 @@ async def player_predict_score(data: PredictPlayerScore = Body(default=None)):
 
     return response
 
-@router.post("/updateplayerstatus/")
+@router.post("/updateplayerstatus")
 async def update_player_status(data: UpdatePlayerStatus= Body(default=None)):    
     try:
         data = data.dict()
@@ -199,7 +199,7 @@ async def update_player_status(data: UpdatePlayerStatus= Body(default=None)):
 
     return response
 
-@router.post("/updatemarketstatus/")
+@router.post("/updatemarketstatus")
 async def update_market_status_code(data: UpdateMarketStatus = Body(default=None)):    
     try:
 
@@ -230,7 +230,7 @@ async def update_market_status_code(data: UpdateMarketStatus = Body(default=None
 
 
 
-@router.post("/suspendallmarkets/")
+@router.post("/suspendallmarkets")
 async def suspend_markets(data: SuspendAllMarket = Body(default=None)):    
     try:
         data = data.dict()
@@ -251,7 +251,7 @@ async def suspend_markets(data: SuspendAllMarket = Body(default=None)):
 
     return response
 
-@router.post("/updateline/")
+@router.post("/updateline")
 def update_line(data: UpdateLine = Body(default=None)):    
     try:
         data = data.dict()
@@ -277,7 +277,7 @@ def update_line(data: UpdateLine = Body(default=None)):
 
     return response
 
-@router.post("/updateplayerline/")
+@router.post("/updateplayerline")
 def update_player_line(data: UpdatePlayerLine= Body(default=None)):    
     try:
         data = data.dict()
@@ -314,7 +314,7 @@ def update_player_line(data: UpdatePlayerLine= Body(default=None)):
 
     return response
 
-@router.post("/marketmanualclose/")
+@router.post("/marketmanualclose")
 async def market_manual_close(data: MarketManualClose = Body(default=None)):    
     try:
         data = data.dict()
@@ -337,7 +337,7 @@ async def market_manual_close(data: MarketManualClose = Body(default=None)):
 
     return response
 
-@router.post("/marketmanualsettle/")
+@router.post("/marketmanualsettle")
 async def market_manual_settle(data: MarketManualSettle = Body(default=None)):    
     try:
         data = data.dict()
@@ -360,7 +360,7 @@ async def market_manual_settle(data: MarketManualSettle = Body(default=None)):
 
     return response
 
-@router.post("/endcommentary/")
+@router.post("/endcommentary")
 async def end_commentary(data: EndCommentaryModel = Body(default=None)):    
     try:
         data = data.dict()
@@ -385,7 +385,7 @@ async def end_commentary(data: EndCommentaryModel = Body(default=None)):
         
     return response
 
-@router.post("/endinnings/")
+@router.post("/endinnings")
 async def end_innings(data: EndInningsModel = Body(default=None)):    
     try:
         data = data.dict()
@@ -412,7 +412,7 @@ async def end_innings(data: EndInningsModel = Body(default=None)):
 
     return response
 
-@router.post("/undoscore/")
+@router.post("/undoscore")
 async def undoscore(data: UndoScoreModel = Body(default=None)):    
     try:
         data = data.dict()
@@ -444,7 +444,7 @@ async def undoscore(data: UndoScoreModel = Body(default=None)):
 
 
 
-@router.post("/shufflecards/")
+@router.post("/shufflecards")
 async def shufflecards(data: ShuffleCardsModel = Body(default=None)):    
     try:
         data = data.dict()
